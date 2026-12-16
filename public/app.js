@@ -1,5 +1,6 @@
 const LOCALES = ["az", "en", "ru", "tr"];
 const PLATFORMS = ["PC", "Android", "iOS", "PS1", "PS2", "PS3", "PS4", "PS5"];
+const MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024;
 const PLATFORM_ART = {
   PC: "/images/platforms/pc.jpeg",
   Android: "/images/platforms/android.jpeg",
@@ -54,7 +55,8 @@ const I18N = {
     bannerTitle: "Banner başlığı", bannerImage: "Banner şəkli URL-i", bannerDescription: "Banner təsviri",
     featuredGame: "Seçilmiş oyun", order: "Sıra", visible: "Görünsün", sectionOrder: "Bölmə sırası",
     logo: "Sayt loqosu", saved: "Yadda saxlanıldı.", confirmDelete: "Bu elementi silmək istəyirsiniz?",
-    upload: "Şəkil yüklə", uploadHint: "JPG, PNG, WebP və ya AVIF · 8 MB-a qədər",
+    upload: "Şəkil yüklə", uploadHint: "JPG, PNG, WebP və ya AVIF · 4 MB-a qədər",
+    imageTooLarge: "Şəkil 4 MB-dan böyük ola bilməz.",
     share: "Paylaş", copied: "Link kopyalandı", loadingError: "Məlumat yüklənmədi. Səhifəni yeniləyin.",
     sectionNoGames: "Bu platformada hələ oyun yoxdur.", mobileMenuClose: "Menyunu bağla",
     aboutText: "OyunTap oyunları kəşf etmək və platformalar üzrə kolleksiyaları nəzərdən keçirmək üçün yaradılmış oyun mağazasıdır.",
@@ -92,7 +94,8 @@ const I18N = {
     bannerTitle: "Banner title", bannerImage: "Banner image URL", bannerDescription: "Banner description",
     featuredGame: "Featured game", order: "Order", visible: "Visible", sectionOrder: "Section order",
     logo: "Site logo", saved: "Changes saved.", confirmDelete: "Delete this item?",
-    upload: "Upload image", uploadHint: "JPG, PNG, WebP, or AVIF · up to 8 MB",
+    upload: "Upload image", uploadHint: "JPG, PNG, WebP, or AVIF · up to 4 MB",
+    imageTooLarge: "The image must be 4 MB or smaller.",
     share: "Share", copied: "Link copied", loadingError: "Couldn't load the store. Refresh the page.",
     sectionNoGames: "No games on this platform yet.", mobileMenuClose: "Close menu",
     aboutText: "OyunTap is a game store built to help players discover games and browse collections across platforms.",
@@ -130,7 +133,8 @@ const I18N = {
     bannerTitle: "Заголовок баннера", bannerImage: "URL изображения баннера", bannerDescription: "Описание баннера",
     featuredGame: "Рекомендуемая игра", order: "Порядок", visible: "Показывать", sectionOrder: "Порядок разделов",
     logo: "Логотип сайта", saved: "Изменения сохранены.", confirmDelete: "Удалить этот элемент?",
-    upload: "Загрузить изображение", uploadHint: "JPG, PNG, WebP или AVIF · до 8 МБ",
+    upload: "Загрузить изображение", uploadHint: "JPG, PNG, WebP или AVIF · до 4 МБ",
+    imageTooLarge: "Размер изображения не должен превышать 4 МБ.",
     share: "Поделиться", copied: "Ссылка скопирована", loadingError: "Не удалось загрузить каталог. Обновите страницу.",
     sectionNoGames: "На этой платформе пока нет игр.", mobileMenuClose: "Закрыть меню",
     aboutText: "OyunTap — игровой магазин для поиска игр и просмотра коллекций на разных платформах.",
@@ -168,7 +172,8 @@ const I18N = {
     bannerTitle: "Banner başlığı", bannerImage: "Banner görseli URL'si", bannerDescription: "Banner açıklaması",
     featuredGame: "Öne çıkan oyun", order: "Sıra", visible: "Görünür", sectionOrder: "Bölüm sırası",
     logo: "Site logosu", saved: "Değişiklikler kaydedildi.", confirmDelete: "Bu öğe silinsin mi?",
-    upload: "Görsel yükle", uploadHint: "JPG, PNG, WebP veya AVIF · en fazla 8 MB",
+    upload: "Görsel yükle", uploadHint: "JPG, PNG, WebP veya AVIF · en fazla 4 MB",
+    imageTooLarge: "Görsel 4 MB'tan büyük olamaz.",
     share: "Paylaş", copied: "Bağlantı kopyalandı", loadingError: "Mağaza yüklenemedi. Sayfayı yenileyin.",
     sectionNoGames: "Bu platformda henüz oyun yok.", mobileMenuClose: "Menüyü kapat",
     aboutText: "OyunTap, oyuncuların oyunları keşfetmesi ve platformlara göre koleksiyonlara göz atması için tasarlanmış bir oyun mağazasıdır.",
@@ -1162,6 +1167,7 @@ function updateSearch(params = {}) {
   }
 }
 function uploadImage(file) {
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) throw new Error(t("imageTooLarge"));
   const form = new FormData();
   form.append("image", file);
   return api("/api/admin/upload", { method: "POST", body: form }).then((result) => result.url);
@@ -1458,6 +1464,17 @@ async function refreshStore() {
 function connectStoreEvents() {
   const events = new EventSource("/api/store/events");
   let refreshTimer;
+  let pollTimer;
+  const pollStore = async () => {
+    if (document.hidden || state.route?.page === "admin") return;
+    const previousData = JSON.stringify(state.data);
+    try {
+      await refreshStore();
+      if (JSON.stringify(state.data) !== previousData) renderRoute();
+    } catch (error) {
+      console.error("Could not poll for store updates:", error);
+    }
+  };
   events.addEventListener("store-change", () => {
     if (state.route?.page === "admin") return;
     clearTimeout(refreshTimer);
@@ -1470,6 +1487,15 @@ function connectStoreEvents() {
       }
     }, 100);
   });
+  events.onerror = () => {
+    if (pollTimer) return;
+    events.close();
+    pollTimer = setInterval(pollStore, 60000);
+    void pollStore();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) void pollStore();
+    });
+  };
 }
 async function init() {
   const introStartedAt = performance.now();

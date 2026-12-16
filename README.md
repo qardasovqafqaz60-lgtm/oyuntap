@@ -27,6 +27,17 @@ The importer is safe to rerun and does not migrate old passwords or sessions. Th
 
 Set `PORT` to change the listening port. Set `APP_URL` to the public canonical origin before deploying, for example `https://store.example.com`. In production, set `NODE_ENV=production` so the admin session cookie is marked secure; serve the site over HTTPS. Only the allowlisted admin email can sign in, and public sign-ups are disabled.
 
+## Deploying on Vercel
+
+- Import the GitHub repository in Vercel. Keep the project root at `.`, use the Node.js runtime, and let Vercel detect the Express entry point in `server.js`; no custom build or output directory is required.
+- Enable Vercel system environment variables so the app can detect the serverless runtime and use the deployment domain.
+- Add these required variables under **Project Settings > Environment Variables** for Production (and Preview if you use it): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAIL`, and either `SUPABASE_ANON_KEY` or `SUPABASE_PUBLISHABLE_KEY`. Never use the service-role key in browser code.
+- Set `APP_URL` to the final HTTPS domain after assigning it in Vercel. If omitted, canonical URLs fall back to Vercel's production domain or the request host.
+- Apply the tracked Supabase migrations to the same project, create the admin user in Supabase Auth, and confirm the `gamexora` Storage bucket before testing the deployment.
+- Vercel functions do not keep a permanent process alive. On Vercel, the app disables its server-side Realtime/SSE connection; browsers fall back to checking for store changes once per minute. Always-on Node hosts keep using Realtime.
+- Vercel limits request bodies to 4.5 MB by default, so admin image uploads are limited to 4 MB. Larger images must be resized before uploading.
+- After deployment, test `/`, `/az`, `/api/store`, `/sitemap.xml`, admin sign-in, and an image upload smaller than 4 MB. Configure `CONTACT_EMAIL` and `ADSENSE_PUBLISHER_ID` only when those values are ready.
+
 ## SEO, trust pages, and advertising
 
 - Set `APP_URL` to the exact HTTPS domain that will serve the site. Canonical URLs, `robots.txt`, and the generated image sitemap use this origin in production.

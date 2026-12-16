@@ -9,7 +9,8 @@ const { createClient } = require("@supabase/supabase-js");
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 3000);
-const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+const IS_VERCEL = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+const APP_URL = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
 const ADSENSE_PUBLISHER_ID = String(process.env.ADSENSE_PUBLISHER_ID || "").trim();
 const ADSENSE_PUBLISHER_ID_PATTERN = /^ca-pub-\d{16}$/;
 const locales = ["az", "en", "ru", "tr"];
@@ -521,7 +522,7 @@ function cleanGame(input, id) {
 
 const app = express();
 const storeEventClients = new Set();
-const storeHeartbeat = setInterval(() => {
+const storeHeartbeat = IS_VERCEL ? null : setInterval(() => {
   for (const client of storeEventClients) {
     if (client.destroyed || client.writableEnded) {
       storeEventClients.delete(client);
@@ -530,7 +531,7 @@ const storeHeartbeat = setInterval(() => {
     }
   }
 }, 25000);
-storeHeartbeat.unref();
+storeHeartbeat?.unref();
 
 function broadcastStoreChange() {
   for (const client of storeEventClients) {
@@ -569,7 +570,7 @@ app.use(express.json({ limit: "1mb" }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 4 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, done) => {
     if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.mimetype)) {
       return done(Object.assign(new Error("Upload a JPG, PNG, WebP, or AVIF image."), { status: 400 }));
@@ -579,8 +580,12 @@ const upload = multer({
 });
 
 app.get("/api/store", async (_req, res) => res.json(await storeData()));
-app.head("/api/store/events", (_req, res) => res.type("text/event-stream").end());
+app.head("/api/store/events", (_req, res) => {
+  if (IS_VERCEL) return res.status(204).end();
+  res.type("text/event-stream").end();
+});
 app.get("/api/store/events", (_req, res) => {
+  if (IS_VERCEL) return res.status(204).end();
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
@@ -608,7 +613,7 @@ function allowAttempt(key) {
 }
 
 function cookieOptions(maxAge) {
-  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge };
+  return { httpOnly: true, secure: process.env.NODE_ENV === "production" || IS_VERCEL, sameSite: "strict", path: "/", maxAge };
 }
 async function requireAdmin(req, res, next) {
   const token = sessionToken(req);
@@ -791,7 +796,12 @@ function xmlEscape(value) {
 }
 function requestOrigin(req) {
   if (process.env.NODE_ENV !== "production") return `${req.protocol}://${req.get("host")}`;
-  return APP_URL;
+  if (APP_URL) return APP_URL;
+  const deploymentHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+  if (deploymentHost) return `https://${deploymentHost}`;
+  const host = (req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim();
+  const protocol = (req.get("x-forwarded-proto") || req.protocol).split(",")[0].trim();
+  return `${protocol}://${host}`;
 }
 function absoluteUrl(value, origin) {
   try { return new URL(value, origin).href; }
@@ -1139,8 +1149,8 @@ app.use((error, _req, res, _next) => {
 });
 
 seedInitialCatalog().then(() => {
-  subscribeToStoreChanges();
-  app.listen(PORT, () => console.log(`OyunTap is running at ${APP_URL}`));
+  if (!IS_VERCEL) subscribeToStoreChanges();
+  app.listen(PORT, () => console.log(`OyunTap is running on port ${PORT}`));
 }).catch((error) => {
   console.error("Could not initialize Supabase data:", error.message);
   process.exitCode = 1;
