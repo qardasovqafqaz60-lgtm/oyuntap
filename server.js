@@ -567,6 +567,7 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(express.json({ limit: "1mb" }));
+app.get("/health", (_req, res) => res.json({ ok: true, service: "oyuntap" }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -1148,10 +1149,14 @@ app.use((error, _req, res, _next) => {
   res.status(status).json({ error: status === 500 ? "Something went wrong. Please try again." : error.message });
 });
 
-seedInitialCatalog().then(() => {
+const startup = seedInitialCatalog().then(() => {
   if (!IS_VERCEL) subscribeToStoreChanges();
-  app.listen(PORT, () => console.log(`OyunTap is running on port ${PORT}`));
-}).catch((error) => {
-  console.error("Could not initialize Supabase data:", error.message);
-  process.exitCode = 1;
+  if (!IS_VERCEL) app.listen(PORT, () => console.log(`OyunTap is running on port ${PORT}`));
 });
+
+startup.catch((error) => {
+  console.error("Could not initialize Supabase data:", error.message);
+  if (!IS_VERCEL) process.exitCode = 1;
+});
+
+module.exports = app;

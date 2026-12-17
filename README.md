@@ -29,7 +29,7 @@ Set `PORT` to change the listening port. Set `APP_URL` to the public canonical o
 
 ## Deploying on Vercel
 
-- Import the GitHub repository in Vercel. Keep the project root at `.`, use the Node.js runtime, and let Vercel detect the Express entry point in `server.js`; no custom build or output directory is required.
+- Import the GitHub repository in Vercel. Keep the project root at `.`, use the Node.js runtime, and use the included `vercel.json`; no custom build or output directory is required.
 - Enable Vercel system environment variables so the app can detect the serverless runtime and use the deployment domain.
 - Add these required variables under **Project Settings > Environment Variables** for Production (and Preview if you use it): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAIL`, and either `SUPABASE_ANON_KEY` or `SUPABASE_PUBLISHABLE_KEY`. Never use the service-role key in browser code.
 - Set `APP_URL` to the final HTTPS domain after assigning it in Vercel. If omitted, canonical URLs fall back to Vercel's production domain or the request host.
