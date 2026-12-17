@@ -505,8 +505,8 @@ function icon(name) {
 }
 function brand(logo = state.data?.logo || "OyunTap") {
   const safeLogo = esc(logo);
-  return `<a class="brand" href="${routeFor("/")}" data-route="/" aria-label="${safeLogo} home">
-    <span class="brand-mark">G</span><span class="brand-name">${safeLogo}</span><span class="brand-dot">.</span>
+  return `<a class="brand" href="${routeFor("/")}" data-route="/" aria-label="${safeLogo}">
+    <img class="brand-logo" src="/images/oyuntap-logo.png" alt="${safeLogo} oyun platformasının loqosu" width="112" height="90">
   </a>`;
 }
 function languageSelect() {

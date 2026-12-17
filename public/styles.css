@@ -77,10 +77,8 @@ img { display: block; max-width: 100%; }
 
 .site-header { position: relative; z-index: 20; height: 76px; margin-bottom: -76px; border-bottom: 1px solid rgba(255,255,255,.09); background: rgba(9,10,15,.53); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
 .header-inner { width: min(var(--shell), calc(100% - 104px)); height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 38px; margin: 0 auto; }
-.brand { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
-.brand .brand-mark { width: 32px; height: 32px; font-size: 19px; border-radius: 10px 10px 10px 3px; }
-.brand-name { font-family: var(--display); font-size: 15px; font-weight: 700; letter-spacing: .095em; }
-.brand-dot { margin-left: -10px; color: var(--blue); font-size: 20px; font-weight: 700; }
+.brand { flex: 0 0 auto; display: inline-flex; align-items: center; white-space: nowrap; }
+.brand-logo { display: block; width: 112px; height: 68px; object-fit: contain; }
 .main-nav { height: 100%; display: flex; align-items: center; justify-content: center; gap: clamp(22px, 3.1vw, 48px); }
 .main-nav a { position: relative; display: flex; height: 100%; align-items: center; color: #b8b7c3; font-size: 13px; font-weight: 500; transition: color .2s ease; }
 .main-nav a::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; content: ""; transform: scaleX(0); transform-origin: 50%; background: linear-gradient(90deg, var(--violet), var(--blue)); transition: transform .24s ease; }
@@ -431,9 +429,7 @@ img { display: block; max-width: 100%; }
   .content-shell, .header-inner, .footer-inner { width: calc(100% - 36px); }
   .site-header { height: 64px; margin-bottom: -64px; }
   .header-inner { gap: 8px; }
-  .brand { gap: 8px; }
-  .brand .brand-mark { width: 30px; height: 30px; }
-  .brand-name { font-size: 13px; }
+  .brand-logo { width: 88px; height: 54px; }
   .mobile-menu-toggle { display: inline-grid; order: 3; }
   .header-actions { gap: 5px; margin-left: auto; }
   .main-nav { position: absolute; top: 64px; right: 0; left: 0; height: auto; display: grid; gap: 0; padding: 8px 18px 14px; border-bottom: 1px solid var(--line-bright); background: rgba(11,12,18,.97); backdrop-filter: blur(22px); opacity: 0; pointer-events: none; visibility: hidden; transform: translateY(-8px); transition: opacity .2s, transform .2s, visibility .2s; }
