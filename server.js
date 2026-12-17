@@ -14,6 +14,36 @@ const APP_URL = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
 const ADSENSE_PUBLISHER_ID = String(process.env.ADSENSE_PUBLISHER_ID || "").trim();
 const ADSENSE_PUBLISHER_ID_PATTERN = /^ca-pub-\d{16}$/;
 const locales = ["az", "en", "ru", "tr"];
+const genreLabels = {
+  Action: { az: "Fəaliyyət", en: "Action", ru: "Экшен", tr: "Aksiyon" },
+  "Action Adventure": { az: "Fəaliyyət-macəra", en: "Action adventure", ru: "Приключенческий экшен", tr: "Aksiyon-macera" },
+  "Action RPG": { az: "Fəaliyyət RPG-si", en: "Action RPG", ru: "Экшен-RPG", tr: "Aksiyon RPG" },
+  Adventure: { az: "Macəra", en: "Adventure", ru: "Приключения", tr: "Macera" },
+  Casual: { az: "Sadə oyun", en: "Casual", ru: "Казуальная игра", tr: "Gündelik" },
+  Fighting: { az: "Döyüş", en: "Fighting", ru: "Файтинг", tr: "Dövüş" },
+  Horror: { az: "Qorxu", en: "Horror", ru: "Ужасы", tr: "Korku" },
+  "Open World": { az: "Açıq dünya", en: "Open world", ru: "Открытый мир", tr: "Açık dünya" },
+  Platformer: { az: "Platformer", en: "Platformer", ru: "Платформер", tr: "Platform" },
+  Puzzle: { az: "Tapmaca", en: "Puzzle", ru: "Головоломка", tr: "Bulmaca" },
+  Racing: { az: "Yarış", en: "Racing", ru: "Гонки", tr: "Yarış" },
+  Roguelike: { az: "Roguelike", en: "Roguelike", ru: "Рогалик", tr: "Roguelike" },
+  RPG: { az: "RPG", en: "RPG", ru: "RPG", tr: "RPG" },
+  Shooter: { az: "Atışma", en: "Shooter", ru: "Шутер", tr: "Nişancı" },
+  Simulation: { az: "Simulyasiya", en: "Simulation", ru: "Симулятор", tr: "Simülasyon" },
+  Sports: { az: "İdman", en: "Sports", ru: "Спорт", tr: "Spor" },
+  Strategy: { az: "Strategiya", en: "Strategy", ru: "Стратегия", tr: "Strateji" },
+  Metroidvania: { az: "Metroidvania", en: "Metroidvania", ru: "Метроидвания", tr: "Metroidvania" }
+};
+function localizedGenre(genre, locale) { return genreLabels[genre]?.[locale] || genre; }
+function gameArtworkAlt(title, locale) {
+  const alt = {
+    az: `${title} oyununun təqdimat şəkli`,
+    en: `${title} game artwork`,
+    ru: `Изображение игры ${title}`,
+    tr: `${title} oyun görseli`
+  };
+  return alt[locale] || alt.en;
+}
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -87,7 +117,7 @@ const demoGames = [
   },
   {
     id: "hades", slug: "hades", title: "Hades",
-    platforms: ["PC", "Android", "iOS", "PS4", "PS5"], genre: "Roguelike", year: 2020, release_date: "2020-09-17",
+    platforms: ["PC", "iOS", "PS4", "PS5"], genre: "Roguelike", year: 2020, release_date: "2020-09-17",
     cover: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145360/library_600x900_2x.jpg",
     hero: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1145360/library_hero.jpg",
     screenshots: [],
@@ -285,7 +315,9 @@ const sectionsSeed = [
 const settingSeeds = [
   { key: "logo", value: "OyunTap" },
   { key: "contact_email", value: "" },
-  { key: "social_links", value: [] }
+  { key: "social_links", value: [] },
+  { key: "review_admin_name", value: "" },
+  { key: "review_admin_avatar", value: "" }
 ];
 function parseJson(value, fallback = []) {
   if (value == null) return fallback;
@@ -350,22 +382,33 @@ function publicGame(row) {
 }
 
 async function storeData() {
-  const [gameRows, banners, sections, settings] = await Promise.all([
+  const [gameRows, banners, sections, settings, reviewStats] = await Promise.all([
     queryData(supabase.from("games").select("*").order("created_at", { ascending: false })),
     queryData(supabase.from("banners").select("*").order("sort_order").order("id")),
     queryData(supabase.from("sections").select("*").order("sort_order")),
-    queryData(supabase.from("settings").select("key,value"))
+    queryData(supabase.from("settings").select("key,value")),
+    queryData(supabase.from("game_rating_summary").select("game_id,rating_count,rating_average"))
   ]);
   const config = Object.fromEntries(settingSeeds.map(({ key, value }) => [key, value]));
   settings.forEach(({ key, value }) => { config[key] = value; });
-  const games = gameRows.map(publicGame);
+  const ratingByGame = new Map(reviewStats.map((stats) => [stats.game_id, stats]));
+  const games = gameRows.map((row) => {
+    const stats = ratingByGame.get(row.id);
+    return {
+      ...publicGame(row),
+      ratingCount: Number(stats?.rating_count || 0),
+      ratingAverage: Number(stats?.rating_average || 0)
+    };
+  });
   const configuredLogo = typeof config.logo === "string" ? config.logo : "OyunTap";
   const logo = ["oyuntap", "gamexora"].includes(configuredLogo.toLowerCase()) ? "OyunTap" : configuredLogo;
   const contactEmail = typeof config.contact_email === "string" && config.contact_email
     ? config.contact_email
     : CONTACT_EMAIL;
   const socialLinks = Array.isArray(config.social_links) ? config.social_links : [];
-  return { games, banners, sections, platforms, logo, contactEmail, socialLinks };
+  const reviewAdminName = typeof config.review_admin_name === "string" ? config.review_admin_name : "";
+  const reviewAdminAvatar = typeof config.review_admin_avatar === "string" ? config.review_admin_avatar : "";
+  return { games, banners, sections, platforms, logo, contactEmail, socialLinks, reviewAdminName, reviewAdminAvatar };
 }
 
 function slugify(value) {
@@ -457,7 +500,9 @@ function cleanGame(input, id) {
     developer: String(rawMetadata.developer || "").trim().slice(0, 120),
     publisher: String(rawMetadata.publisher || "").trim().slice(0, 120),
     minimumRequirements: String(rawMetadata.minimumRequirements || input.requirements || "").trim().slice(0, 800),
-    recommendedRequirements: String(rawMetadata.recommendedRequirements || "").trim().slice(0, 800)
+    recommendedRequirements: String(rawMetadata.recommendedRequirements || "").trim().slice(0, 800),
+    fileSize: String(rawMetadata.fileSize || "").trim().slice(0, 40),
+    version: String(rawMetadata.version || "").trim().slice(0, 60)
   };
   const downloadEntries = Array.isArray(input.downloads)
     ? input.downloads
@@ -521,6 +566,7 @@ function cleanGame(input, id) {
 }
 
 const app = express();
+if (IS_VERCEL) app.set("trust proxy", 1);
 const storeEventClients = new Set();
 const storeHeartbeat = IS_VERCEL ? null : setInterval(() => {
   for (const client of storeEventClients) {
@@ -548,6 +594,9 @@ function subscribeToStoreChanges() {
   for (const table of ["games", "banners", "sections", "settings"]) {
     channel.on("postgres_changes", { event: "*", schema: "public", table }, broadcastStoreChange);
   }
+  channel.on("postgres_changes", { event: "*", schema: "public", table: "game_reviews" }, (payload) => {
+    if (payload.eventType !== "INSERT" || payload.new?.status === "approved") broadcastStoreChange();
+  });
   channel.subscribe((status, error) => {
     if (status === "SUBSCRIBED") {
       console.log("Supabase Realtime connected for store updates.");
@@ -600,18 +649,88 @@ app.get("/api/store/events", (_req, res) => {
 app.get("/api/game/:slug", async (req, res) => {
   const game = await queryData(supabase.from("games").select("*").eq("slug", req.params.slug).maybeSingle());
   if (!game) return res.status(404).json({ error: "Game not found." });
-  res.json(publicGame(game));
+  const stats = await queryData(supabase.from("game_rating_summary")
+    .select("rating_count,rating_average").eq("game_id", game.id).maybeSingle());
+  res.json({
+    ...publicGame(game),
+    ratingCount: Number(stats?.rating_count || 0),
+    ratingAverage: Number(stats?.rating_average || 0)
+  });
 });
 
-const loginAttempts = new Map();
-function allowAttempt(key) {
+const requestAttempts = new Map();
+function allowAttempt(key, limit = 8) {
   const now = Date.now();
-  const attempt = loginAttempts.get(key);
-  if (attempt && now - attempt.first < 10 * 60 * 1000 && attempt.count >= 8) return false;
-  if (!attempt || now - attempt.first >= 10 * 60 * 1000) loginAttempts.set(key, { count: 1, first: now });
+  const attempt = requestAttempts.get(key);
+  if (attempt && now - attempt.first < 10 * 60 * 1000 && attempt.count >= limit) return false;
+  if (!attempt || now - attempt.first >= 10 * 60 * 1000) requestAttempts.set(key, { count: 1, first: now });
   else attempt.count++;
   return true;
 }
+
+app.get("/api/game/:slug/reviews", async (req, res) => {
+  const game = await queryData(supabase.from("games").select("id").eq("slug", req.params.slug).maybeSingle());
+  if (!game) return res.status(404).json({ error: "Game not found." });
+  const reviews = await queryData(supabase.from("game_reviews")
+    .select("id,display_name,rating,body,admin_reply,admin_reply_name,admin_reply_avatar,created_at")
+    .eq("game_id", game.id)
+    .eq("status", "approved")
+    .order("created_at", { ascending: false })
+    .limit(50));
+  res.json(reviews);
+});
+
+app.post("/api/game/:slug/reviews", requireObjectBody, async (req, res) => {
+  const game = await queryData(supabase.from("games").select("id").eq("slug", req.params.slug).maybeSingle());
+  if (!game) return res.status(404).json({ error: "Game not found." });
+  const displayName = typeof req.body.display_name === "string" ? req.body.display_name.trim() : "";
+  const body = typeof req.body.body === "string" ? req.body.body.trim() : "";
+  const rating = Number(req.body.rating);
+  if (displayName.length < 2 || displayName.length > 40 ||
+      !Number.isInteger(rating) || rating < 1 || rating > 5 ||
+      body.length < 10 || body.length > 1500) {
+    return res.status(400).json({ error: "Enter a name, a rating, and a review of 10 to 1500 characters." });
+  }
+  if (!allowAttempt(`${req.ip}:game-review`, 3)) {
+    return res.status(429).json({ error: "Too many reviews. Try again in a few minutes." });
+  }
+  const review = await queryData(supabase.from("game_reviews").insert({
+    game_id: game.id,
+    display_name: displayName,
+    rating,
+    body,
+    status: "pending"
+  }).select("id").single());
+  res.status(201).json({ ok: true, id: review.id });
+});
+
+app.post("/api/download-link-reports", requireObjectBody, async (req, res) => {
+  const slug = String(req.body.slug || "").trim();
+  const url = String(req.body.url || "").trim();
+  if (!slug || slug.length > 80 || !url || url.length > 2048 || !validHttpUrl(url)) {
+    return res.status(400).json({ error: "Provide a valid game and download link." });
+  }
+
+  const game = await queryData(supabase.from("games").select("id,downloads").eq("slug", slug).maybeSingle());
+  if (!game) return res.status(404).json({ error: "Game not found." });
+  const download = (Array.isArray(game.downloads) ? game.downloads : [])
+    .find((item) => item && typeof item === "object" && item.url === url);
+  if (!download) return res.status(409).json({ error: "That download link is no longer available." });
+
+  if (!allowAttempt(`${req.ip}:download-link-report`, 5)) {
+    return res.status(429).json({ error: "Too many link reports. Try again in a few minutes." });
+  }
+
+  const { error } = await supabase.from("download_link_reports").insert({
+    game_id: game.id,
+    download_url: download.url,
+    download_label: String(download.label || "").slice(0, 100),
+    platform: String(download.platform || "").slice(0, 30)
+  });
+  if (error?.code === "23505") return res.json({ ok: true, duplicate: true });
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  res.status(201).json({ ok: true, duplicate: false });
+});
 
 function cookieOptions(maxAge) {
   return { httpOnly: true, secure: process.env.NODE_ENV === "production" || IS_VERCEL, sameSite: "strict", path: "/", maxAge };
@@ -658,7 +777,7 @@ app.post("/api/admin/login", requireObjectBody, async (req, res) => {
   if (data.user?.email?.toLowerCase() !== ADMIN_EMAIL) {
     return res.status(403).json({ error: "This email is not authorized for admin access." });
   }
-  loginAttempts.delete(attemptKey);
+  requestAttempts.delete(attemptKey);
   const token = crypto.randomBytes(32).toString("hex");
   const csrf = crypto.randomBytes(24).toString("hex");
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -675,6 +794,81 @@ app.post("/api/admin/logout", requireAdmin, async (req, res) => {
   res.clearCookie("gx_session", cookieOptions(0)).json({ ok: true });
 });
 app.get("/api/admin/session", requireAdmin, (req, res) => res.json({ ok: true, csrf: req.csrf }));
+app.get("/api/admin/download-link-reports", requireAdmin, async (_req, res) => {
+  const reports = await queryData(supabase.from("download_link_reports")
+    .select("id,download_url,download_label,platform,created_at,game:games(title,slug)")
+    .eq("status", "open")
+    .order("created_at", { ascending: false }));
+  res.json(reports);
+});
+app.patch("/api/admin/download-link-reports/:id", requireAdmin, async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    return res.status(404).json({ error: "Link report not found." });
+  }
+  const updated = await queryData(supabase.from("download_link_reports")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("id", req.params.id)
+    .eq("status", "open")
+    .select("id")
+    .maybeSingle());
+  if (!updated) return res.status(404).json({ error: "Link report not found." });
+  res.json({ ok: true });
+});
+app.get("/api/admin/reviews", requireAdmin, async (_req, res) => {
+  const reviews = await queryData(supabase.from("game_reviews")
+    .select("id,game_id,display_name,rating,body,status,admin_reply,admin_reply_name,admin_reply_avatar,created_at,reviewed_at,game:games(title,slug)")
+    .order("created_at", { ascending: false })
+    .limit(500));
+  res.json(reviews);
+});
+app.patch("/api/admin/reviews/:id", requireAdmin, requireObjectBody, async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    return res.status(404).json({ error: "Review not found." });
+  }
+  const updates = {};
+  if (req.body.status !== undefined) {
+    if (!["pending", "approved", "rejected"].includes(req.body.status)) {
+      return res.status(400).json({ error: "Choose a valid review status." });
+    }
+    updates.status = req.body.status;
+    updates.reviewed_at = req.body.status === "pending" ? null : new Date().toISOString();
+  }
+  if (req.body.reply !== undefined) {
+    if (typeof req.body.reply !== "string" || req.body.reply.trim().length > 1500) {
+      return res.status(400).json({ error: "The admin reply must be 1500 characters or fewer." });
+    }
+    const reply = req.body.reply.trim();
+    updates.admin_reply = reply;
+    if (reply) {
+      const settings = await queryData(supabase.from("settings").select("key,value")
+        .in("key", ["review_admin_name", "review_admin_avatar"]));
+      const config = Object.fromEntries(settings.map(({ key, value }) => [key, value]));
+      const adminName = typeof config.review_admin_name === "string" ? config.review_admin_name.trim() : "";
+      if (!adminName) {
+        return res.status(400).json({ error: "Set an admin display name before replying." });
+      }
+      updates.admin_reply_name = adminName.slice(0, 60);
+      updates.admin_reply_avatar = typeof config.review_admin_avatar === "string" ? config.review_admin_avatar : "";
+    } else {
+      updates.admin_reply_name = "";
+      updates.admin_reply_avatar = "";
+    }
+  }
+  if (!Object.keys(updates).length) return res.status(400).json({ error: "Choose a review update." });
+  const updated = await queryData(supabase.from("game_reviews").update(updates)
+    .eq("id", req.params.id).select("id").maybeSingle());
+  if (!updated) return res.status(404).json({ error: "Review not found." });
+  res.json({ ok: true });
+});
+app.delete("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    return res.status(404).json({ error: "Review not found." });
+  }
+  const deleted = await queryData(supabase.from("game_reviews").delete()
+    .eq("id", req.params.id).select("id").maybeSingle());
+  if (!deleted) return res.status(404).json({ error: "Review not found." });
+  res.json({ ok: true });
+});
 
 app.post("/api/admin/upload", requireAdmin, upload.single("image"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Choose an image to upload." });
@@ -774,6 +968,14 @@ app.put("/api/admin/settings", requireAdmin, requireObjectBody, async (req, res)
   if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
     return res.status(400).json({ error: "Enter a valid contact email address." });
   }
+  const reviewAdminName = String(req.body.reviewAdminName || "").trim();
+  const reviewAdminAvatar = String(req.body.reviewAdminAvatar || "").trim();
+  if (reviewAdminName.length > 60) {
+    return res.status(400).json({ error: "Admin display name must be 60 characters or fewer." });
+  }
+  if (reviewAdminAvatar.length > 2048 || (reviewAdminAvatar && (!validImageSource(reviewAdminAvatar) || !reviewAdminAvatar.toLowerCase().startsWith("https://")))) {
+    return res.status(400).json({ error: "Admin avatar must be a valid HTTPS image URL." });
+  }
   const socialLinks = listOf(req.body.socialLinks).map((value) => {
     const [label, url] = String(value).split("|").map((part) => part.trim());
     if (!label && !url) return null;
@@ -785,7 +987,9 @@ app.put("/api/admin/settings", requireAdmin, requireObjectBody, async (req, res)
   await queryData(supabase.from("settings").upsert([
     { key: "logo", value: logo },
     { key: "contact_email", value: contactEmail },
-    { key: "social_links", value: socialLinks }
+    { key: "social_links", value: socialLinks },
+    { key: "review_admin_name", value: reviewAdminName },
+    { key: "review_admin_avatar", value: reviewAdminAvatar }
   ], { onConflict: "key" }));
   res.json({ ok: true });
 });
@@ -856,7 +1060,7 @@ app.get("/sitemap.xml", async (req, res) => {
   if ([...platforms].some((platform) => /^PS[1-5]$/.test(platform))) platforms.add("PlayStation");
   const staticRoutes = [
     { path: "", priority: "1.0", changefreq: "daily" },
-    ...["about", "contact", "privacy-policy", "terms"].map((path) => ({ path: `/${path}`, priority: "0.3", changefreq: "yearly" })),
+    ...["news", "about", "contact", "privacy-policy", "terms", "dmca", "cookie-policy"].map((path) => ({ path: `/${path}`, priority: path === "news" ? "0.6" : "0.3", changefreq: path === "news" ? "monthly" : "yearly" })),
     ...[...platforms].map((platform) => ({ path: `/platform/${platformSlug(platform)}`, priority: "0.7", changefreq: "weekly" }))
   ];
   const staticEntries = staticRoutes.flatMap((route) => locales.map((locale) => {
@@ -883,7 +1087,7 @@ app.get("/ads.txt", (_req, res) => {
   res.type("text/plain").send(`google.com, ${publisherId}, DIRECT, f08c47fec0942fa0\n`);
 });
 app.get("/", (_req, res) => res.redirect(302, "/az"));
-app.get(["/about", "/contact", "/privacy", "/privacy-policy", "/terms"], (req, res) => {
+app.get(["/about", "/contact", "/privacy", "/privacy-policy", "/terms", "/dmca", "/cookie-policy"], (req, res) => {
   const destination = req.path === "/privacy" ? "/az/privacy-policy" : `/az${req.path}`;
   res.redirect(301, destination);
 });
@@ -907,35 +1111,47 @@ async function serveLocalizedPage(req, res, next) {
   })[char]);
   const pageSeo = {
     az: {
-      home: ["OyunTap — yeni oyunun səni gözləyir", "PC, Android, iOS və PlayStation oyunlarını kəşf et və platforma üzrə axtar."],
+      home: ["OyunTap — yeni oyunun səni gözləyir", "Oyun kataloqunu gözdən keçir, platformanı seç, oyunçu rəylərini və bələdçiləri oxu."],
+      news: ["Xəbərlər, bələdçilər və icmallar | OyunTap", "Oyun seçimini asanlaşdıran kataloq qeydləri, praktik məsləhətlər və oyunçu rəylərini anlamaq üçün qısa icmallar."],
       about: ["Haqqımızda | OyunTap", "OyunTap-ın oyun kataloqu, platforma əhatəsi və məlumatların təqdim olunması prinsipləri."],
       contact: ["Əlaqə | OyunTap", "OyunTap komandası ilə oyun kataloqu, müəllif hüquqları və sayt barədə əlaqə saxla."],
       privacy: ["Məxfilik siyasəti | OyunTap", "OyunTap kukilər, Google AdSense reklamları, üçüncü tərəf xidmətləri və şəxsi məlumatlardan necə istifadə edir."],
       terms: ["İstifadə şərtləri | OyunTap", "OyunTap oyun kataloqundan, xarici keçidlərdən və müəllif hüquqları sorğularından istifadə şərtləri."],
+      dmca: ["DMCA / Müəllif hüquqları | OyunTap", "OyunTap kataloqunda müəllif hüquqları ilə bağlı müraciət və materialın araşdırılması qaydası."],
+      "cookie-policy": ["Kuki siyasəti | OyunTap", "OyunTap və qoşulu xidmətlərdə kuki və oxşar yaddaş texnologiyalarının mümkün istifadəsi."],
       notFound: ["Səhifə tapılmadı | OyunTap", "Axtarılan səhifə mövcud deyil."]
     },
     en: {
-      home: ["OyunTap — discover your next game", "Discover PC, Android, iOS, and PlayStation games and browse the catalog by platform."],
+      home: ["OyunTap — discover your next game", "Browse the game catalog, choose a platform, and explore player reviews and guides."],
+      news: ["News, guides, and reviews | OyunTap", "Catalog notes, practical tips, and short explainers to help you choose a game with confidence."],
       about: ["About Us | OyunTap", "Learn about OyunTap's game catalog, platform coverage, and information standards."],
       contact: ["Contact Us | OyunTap", "Contact OyunTap about the game catalog, copyright requests, or the website."],
       privacy: ["Privacy Policy | OyunTap", "How OyunTap handles cookies, Google AdSense advertising, third-party services, and personal data."],
       terms: ["Terms of Service | OyunTap", "Terms for using the OyunTap catalog, external links, and copyright notices."],
+      dmca: ["DMCA / Copyright | OyunTap", "How to submit a copyright notice for OyunTap catalog material and how requests are reviewed."],
+      "cookie-policy": ["Cookie Policy | OyunTap", "How OyunTap and connected services may use cookies and similar storage technologies."],
       notFound: ["Page not found | OyunTap", "The requested page could not be found."]
     },
     ru: {
-      home: ["OyunTap — найди свою следующую игру", "Открывай игры для PC, Android, iOS и PlayStation и выбирай по платформе."],
+      home: ["OyunTap — найди свою следующую игру", "Изучайте каталог игр, выбирайте платформу и читайте отзывы игроков и гайды."],
+      news: ["Новости, гайды и обзоры | OyunTap", "Заметки о каталоге, практические советы и короткие обзоры, которые помогут выбрать игру."],
       about: ["О нас | OyunTap", "Каталог игр OyunTap, поддерживаемые платформы и принципы публикации информации."],
       contact: ["Контакты | OyunTap", "Свяжитесь с OyunTap по вопросам каталога, авторских прав или сайта."],
       privacy: ["Политика конфиденциальности | OyunTap", "Как OyunTap использует файлы cookie, рекламу Google AdSense и сторонние сервисы."],
       terms: ["Условия использования | OyunTap", "Условия каталога OyunTap, внешних ссылок и обращений по авторским правам."],
+      dmca: ["DMCA / Авторские права | OyunTap", "Как подать уведомление об авторских правах на материалы каталога OyunTap и как рассматриваются обращения."],
+      "cookie-policy": ["Политика cookie | OyunTap", "Как OyunTap и подключённые сервисы могут использовать cookie и похожие технологии хранения."],
       notFound: ["Страница не найдена | OyunTap", "Запрошенная страница не найдена."]
     },
     tr: {
-      home: ["OyunTap — sıradaki oyununu keşfet", "PC, Android, iOS ve PlayStation oyunlarını keşfet, platforma göre göz at."],
+      home: ["OyunTap — sıradaki oyununu keşfet", "Oyun kataloğunu incele, platformunu seç, oyuncu yorumlarını ve rehberleri oku."],
+      news: ["Haberler, rehberler ve incelemeler | OyunTap", "Oyun seçimini kolaylaştıran katalog notları, pratik ipuçları ve kısa değerlendirmeler."],
       about: ["Hakkımızda | OyunTap", "OyunTap oyun kataloğu, platform kapsamı ve bilgi yayınlama ilkeleri."],
       contact: ["İletişim | OyunTap", "Oyun kataloğu, telif hakkı bildirimleri veya web sitesi için OyunTap ile iletişime geçin."],
       privacy: ["Gizlilik Politikası | OyunTap", "OyunTap çerezleri, Google AdSense reklamlarını ve üçüncü taraf hizmetlerini nasıl kullanır."],
       terms: ["Kullanım Şartları | OyunTap", "OyunTap kataloğu, harici bağlantılar ve telif hakkı bildirimleri için kullanım şartları."],
+      dmca: ["DMCA / Telif Hakkı | OyunTap", "OyunTap kataloğundaki materyaller için telif hakkı bildirimi gönderme ve inceleme süreci."],
+      "cookie-policy": ["Çerez Politikası | OyunTap", "OyunTap ve bağlı hizmetlerin çerezleri ve benzer depolama teknolojilerini kullanma biçimi."],
       notFound: ["Sayfa bulunamadı | OyunTap", "İstenen sayfa bulunamadı."]
     }
   };
@@ -951,6 +1167,7 @@ async function serveLocalizedPage(req, res, next) {
     const defaultSeo = pageSeo[locale].home;
     const pageTitle = title || defaultSeo[0];
     const pageDescription = description || defaultSeo[1];
+    const ogImage = absoluteUrl(image || "/images/oyuntap-logo.png", origin);
     const prerenderedPage = `<main class="content-shell seo-prerender"><article><h1>${escapeHtml(pageTitle)}</h1><p>${escapeHtml(pageDescription)}</p></article></main>`;
     let html = fs.readFileSync(file, "utf8")
       .replace(/(<div id="app">)[\s\S]*?(<\/div>\s*<script type="module")/, (_match, prefix, suffix) => `${prefix}${prerenderedPage}${suffix}`)
@@ -959,11 +1176,11 @@ async function serveLocalizedPage(req, res, next) {
       .replace(/(<meta name="description" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(pageDescription.slice(0, 160))}${suffix}`)
       .replace(/(<meta property="og:title" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(pageTitle)}${suffix}`)
       .replace(/(<meta property="og:description" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(pageDescription.slice(0, 160))}${suffix}`)
-      .replace(/(<meta property="og:image" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(image)}${suffix}`)
+      .replace(/(<meta property="og:image" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(ogImage)}${suffix}`)
       .replace(/(<meta property="og:url" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(`${origin}${canonicalPath}`)}${suffix}`)
       .replace(/(<meta name="twitter:title" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(pageTitle)}${suffix}`)
       .replace(/(<meta name="twitter:description" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(pageDescription.slice(0, 160))}${suffix}`)
-      .replace(/(<meta name="twitter:image" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(image)}${suffix}`)
+      .replace(/(<meta name="twitter:image" content=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(ogImage)}${suffix}`)
       .replace(/(<link rel="canonical" href=")[^"]*(">)/, (_match, prefix, suffix) => `${prefix}${escapeHtml(`${origin}${canonicalPath}`)}${suffix}`)
       .replace(/<meta name="robots"[^>]*>/, `<meta name="robots" content="${noindex ? "noindex,follow" : "index,follow,max-image-preview:large"}">`);
     if (!noindex) {
@@ -971,6 +1188,8 @@ async function serveLocalizedPage(req, res, next) {
         const alternatePath = `/${alternateLocale}${canonicalParts.length ? `/${canonicalParts.map(encodeURIComponent).join("/")}` : ""}`;
         html = html.replace("</head>", `<link rel="alternate" hreflang="${alternateLocale}" href="${escapeHtml(`${origin}${alternatePath}`)}"></head>`);
       }
+      const defaultPath = `/az${canonicalParts.length ? `/${canonicalParts.map(encodeURIComponent).join("/")}` : ""}`;
+      html = html.replace("</head>", `<link rel="alternate" hreflang="x-default" href="${escapeHtml(`${origin}${defaultPath}`)}"></head>`);
     }
     html = addStructuredData(html, structuredData);
     html = addPublisherScript(html);
@@ -984,7 +1203,7 @@ async function serveLocalizedPage(req, res, next) {
   if (routeName !== "game") {
     const staticKey = routeName === "" ? "home" : routeName === "privacy-policy" ? "privacy" : routeName;
     const staticSeo = pageSeo[locale][staticKey];
-    if (routeName && !["search", "admin", "about", "contact", "privacy-policy", "terms", "platform"].includes(routeName)) {
+    if (routeName && !["search", "admin", "news", "about", "contact", "privacy-policy", "terms", "dmca", "cookie-policy", "platform"].includes(routeName)) {
       return sendIndex({ title: notFound[0], description: notFound[1], noindex: true, status: 404 });
     }
     if (routeName === "platform") {
@@ -1019,15 +1238,21 @@ async function serveLocalizedPage(req, res, next) {
   const game = slug ? await queryData(supabase.from("games").select("*").eq("slug", slug).maybeSingle()) : null;
   if (!game) return sendIndex({ title: notFound[0], description: notFound[1], noindex: true, status: 404 });
   const descriptions = parseJson(game.descriptions, {});
-  const description = descriptions[locale] || descriptions.en || game.title;
-  const sectionContent = descriptions._sections?.[locale] || descriptions._sections?.en || {};
+  const missingDescription = {
+    az: "Bu oyun üçün qısa təsvir mövcud deyil.",
+    en: "A short description is not available yet.",
+    ru: "Краткое описание пока недоступно.",
+    tr: "Henüz kısa bir açıklama yok."
+  };
+  const description = descriptions[locale] || missingDescription[locale] || game.title;
+  const sectionContent = descriptions._sections?.[locale] || {};
   const gameMetadata = descriptions._metadata || {};
   const platforms = parseJson(game.platforms, []);
   const minimumRequirements = gameMetadata.minimumRequirements || game.requirements || "";
   const recommendedRequirements = gameMetadata.recommendedRequirements || "";
   const requirementsText = [minimumRequirements, recommendedRequirements].filter(Boolean).join(" · ");
   const canonical = `${origin}/${locale}/game/${encodeURIComponent(game.slug)}`;
-  const metaDescription = gameMetaDescription(game.title, platforms, description, game.genre, locale);
+  const metaDescription = gameMetaDescription(game.title, platforms, description, localizedGenre(game.genre, locale), locale);
   const localizedTitle = locale === "az"
     ? `${game.title} (${platforms.join(", ")}) – Oyun məlumatı və sistem tələbləri | OyunTap`
     : locale === "ru"
@@ -1108,7 +1333,7 @@ async function serveLocalizedPage(req, res, next) {
       }
     ]
   };
-  const prerenderedGame = `<main class="content-shell game-prerender"><article><header><img src="${htmlText(absoluteUrl(game.hero || game.cover, origin))}" alt="${htmlText(`${game.title} game artwork`)}" width="1600" height="900" fetchpriority="high"><p>${htmlText(platforms.join(" · "))} · ${htmlText(game.genre)}</p><h1>${htmlText(game.title)}</h1></header><section><h2>${htmlText(copy[0])}</h2><p>${htmlText(sectionContent.overview || description)}</p></section><section><h2>${htmlText(copy[1])}</h2><p>${htmlText(sectionContent.gameplay || copy[5])}</p></section>${platforms.includes("PC") ? `<section><h2>${htmlText(copy[3])}</h2><p>${htmlText(game.requirements || copy[5])}</p></section>` : ""}<section><h2>${htmlText(copy[2])}</h2><p>${htmlText(sectionContent.installation || platforms.join(", "))}</p></section><section><h2>${htmlText(copy[4])}</h2>${faqItems.map(([question, answer]) => `<h3>${htmlText(question)}</h3><p>${htmlText(answer)}</p>`).join("")}</section></article></main>`;
+  const prerenderedGame = `<main class="content-shell game-prerender"><article><header><img src="${htmlText(absoluteUrl(game.hero || game.cover, origin))}" alt="${htmlText(gameArtworkAlt(game.title, locale))}" width="1600" height="900" fetchpriority="high"><p>${htmlText(platforms.join(" · "))} · ${htmlText(localizedGenre(game.genre, locale))}</p><h1>${htmlText(game.title)}</h1></header><section><h2>${htmlText(copy[0])}</h2><p>${htmlText(sectionContent.overview || description)}</p></section><section><h2>${htmlText(copy[1])}</h2><p>${htmlText(sectionContent.gameplay || copy[5])}</p></section>${platforms.includes("PC") ? `<section><h2>${htmlText(copy[3])}</h2><p>${htmlText(game.requirements || copy[5])}</p></section>` : ""}<section><h2>${htmlText(copy[2])}</h2><p>${htmlText(sectionContent.installation || platforms.join(", "))}</p></section><section><h2>${htmlText(copy[4])}</h2>${faqItems.map(([question, answer]) => `<h3>${htmlText(question)}</h3><p>${htmlText(answer)}</p>`).join("")}</section></article></main>`;
   const prerenderedGameWithRequirements = platforms.includes("PC")
     ? prerenderedGame.replace(`<p>${htmlText(game.requirements || copy[5])}</p>`, requirementsMarkup)
     : prerenderedGame;
@@ -1131,6 +1356,7 @@ async function serveLocalizedPage(req, res, next) {
     const alternate = `${origin}/${alternateLocale}/game/${encodeURIComponent(game.slug)}`;
     html = html.replace("</head>", `<link rel="alternate" hreflang="${alternateLocale}" href="${htmlText(alternate)}"></head>`);
   }
+  html = html.replace("</head>", `<link rel="alternate" hreflang="x-default" href="${htmlText(`${origin}/az/game/${encodeURIComponent(game.slug)}`)}"></head>`);
   if (ADSENSE_PUBLISHER_ID_PATTERN.test(ADSENSE_PUBLISHER_ID)) {
     const publisher = htmlText(ADSENSE_PUBLISHER_ID);
     html = html.replace("</head>", `<meta name="adsense-publisher-id" content="${publisher}"><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${publisher}" crossorigin="anonymous"></script></head>`);
